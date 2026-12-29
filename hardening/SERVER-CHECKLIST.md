@@ -13,6 +13,7 @@ Do these in order. Keep one SSH session open while you change SSH settings.
 - [ ] Cloudflare in front (orange cloud on your domain): run `./cloudflare-trusted.sh` and paste its output into `trustedProxies`, then set `"trustProxyHeaders": true` and `"clientIpHeader": "cf-connecting-ip"`. The guard refuses to start if `trustProxyHeaders` is true and `trustedProxies` is empty.
 - [ ] Re-run the server script with `CLOUDFLARE_ONLY=1 ... --apply` so the guard port only accepts Cloudflare. Then nobody can bypass Cloudflare and the guard.
 - [ ] No Cloudflare in front: keep `trustProxyHeaders` false
+- [ ] Not sure whether you use a tunnel? Run `sudo ./verify-tunnel.sh` (read-only) and check the output
 - [ ] Cloudflare Tunnel (cloudflared) instead: add `127.0.0.1` to `trustedProxies`, keep the guard on localhost, and the server needs no open web port at all
 - [ ] Add your own office/home IPs to `allowlist`
 - [ ] Visit the site through the guard as a normal customer. Log in. Make sure nothing breaks.
