@@ -1,0 +1,28 @@
+# Runs the guard as a locked-down service. Install:
+#   sudo useradd --system --home /opt/guard --shell /usr/sbin/nologin guard
+#   sudo mkdir -p /opt/guard && sudo cp -r guard/* /opt/guard/ && sudo chown -R guard:guard /opt/guard
+#   sudo cp guard.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#   sudo systemctl enable --now guard
+# Needs Node 18+ installed (e.g. via your package manager). If you set the guard
+# to port 80/443, uncomment the two capability lines.
+[Unit]
+Description=Guard (anti-bot reverse proxy)
+After=network.target
+
+[Service]
+User=guard
+Group=guard
+WorkingDirectory=/opt/guard
+ExecStart=/usr/bin/node /opt/guard/guard.js /opt/guard/config.json
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/guard
+#AmbientCapabilities=CAP_NET_BIND_SERVICE
+#CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target
