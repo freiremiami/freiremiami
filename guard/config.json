@@ -88,5 +88,7 @@
   "bodyInspect": {
     "maxBytes": 8192
   },
-  "securityHeaders": true
+  "securityHeaders": true,
+  "trustedProxies": [],
+  "clientIpHeader": "cf-connecting-ip"
 }

@@ -42,6 +42,8 @@ function request(port, method, p, headers = {}, body) {
   const cfg = JSON.parse(JSON.stringify(baseCfg));
   cfg.target = `http://127.0.0.1:${site.address().port}`;
   cfg.trustProxyHeaders = true;            // lets the test fake different client IPs
+  cfg.trustedProxies = ["127.0.0.1"];      // the test client plays the trusted proxy
+  cfg.clientIpHeader = "x-forwarded-for";
   cfg.allowlist = ["10.9.9.9"];
   cfg.tarpit = { baseDelayMs: 5, maxDelayMs: 20, maxConcurrent: 50 };
   cfg.files = { blocklist: "blocklist.json", log: "guard.log.jsonl" };
@@ -169,6 +171,37 @@ function request(port, method, p, headers = {}, body) {
   r = await request(port, "GET", "/", as("80.0.0.1"));
   assert.strictEqual(r.headers["x-content-type-options"], "nosniff");
   ok("security headers added");
+
+  // 16. Forged proxy headers from an UNTRUSTED connection are ignored, so an
+  //     attacker reaching the server directly cannot fake or frame other IPs.
+  const cfg2 = JSON.parse(JSON.stringify(cfg));
+  cfg2.trustedProxies = ["203.0.113.0/24"];         // the test client (127.0.0.1) is NOT trusted
+  cfg2.files = { blocklist: "bl2.json", log: "log2.jsonl" };
+  const g2 = createGuard(cfg2, tmp);
+  await new Promise((r) => g2.server.listen(0, "127.0.0.1", r));
+  const port2 = g2.server.address().port;
+  await request(port2, "GET", "/.env", { ...ua, "x-forwarded-for": "8.8.8.8" });  // forged victim IP
+  assert.ok(!g2.blocked.has("8.8.8.8"));
+  assert.ok(g2.blocked.has("127.0.0.1"));
+  ok("forged X-Forwarded-For from untrusted connection ignored (real peer blocked)");
+  g2.server.close();
+
+  // 17. Cloudflare-style header from a trusted proxy is honored.
+  const cfg3 = JSON.parse(JSON.stringify(cfg));
+  cfg3.clientIpHeader = "cf-connecting-ip";
+  cfg3.files = { blocklist: "bl3.json", log: "log3.jsonl" };
+  const g3 = createGuard(cfg3, tmp);
+  await new Promise((r) => g3.server.listen(0, "127.0.0.1", r));
+  const port3 = g3.server.address().port;
+  await request(port3, "GET", "/.env", { ...ua, "cf-connecting-ip": "198.51.100.7" });
+  assert.ok(g3.blocked.has("198.51.100.7") && !g3.blocked.has("127.0.0.1"));
+  ok("CF-Connecting-IP honored when the connection is from a trusted proxy");
+  g3.server.close();
+
+  // 18. Misconfiguration is refused loudly instead of silently insecure.
+  const bad = JSON.parse(JSON.stringify(cfg)); bad.trustedProxies = [];
+  assert.throws(() => createGuard(bad, tmp), /trustedProxies is empty/);
+  ok("trustProxyHeaders without trustedProxies -> refuses to start");
 
   console.log(`\nAll ${passed} checks passed.`);
   server.close(); site.close();

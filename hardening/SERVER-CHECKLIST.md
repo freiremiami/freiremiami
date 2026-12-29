@@ -10,7 +10,10 @@ Do these in order. Keep one SSH session open while you change SSH settings.
 - [ ] Bind your app to `127.0.0.1` (its config or start command). Re-run the script's audit: no unexpected open ports.
 - [ ] Install Node 18+, then install the guard with `guard.service` (steps are in its header)
 - [ ] In `guard/config.json` set `target` to your app (for example `http://127.0.0.1:3000`)
-- [ ] Set `trustProxyHeaders`: `false` if customers reach the guard directly, `true` if Cloudflare/nginx/a load balancer is in front
+- [ ] Cloudflare in front (orange cloud on your domain): run `./cloudflare-trusted.sh` and paste its output into `trustedProxies`, then set `"trustProxyHeaders": true` and `"clientIpHeader": "cf-connecting-ip"`. The guard refuses to start if `trustProxyHeaders` is true and `trustedProxies` is empty.
+- [ ] Re-run the server script with `CLOUDFLARE_ONLY=1 ... --apply` so the guard port only accepts Cloudflare. Then nobody can bypass Cloudflare and the guard.
+- [ ] No Cloudflare in front: keep `trustProxyHeaders` false
+- [ ] Cloudflare Tunnel (cloudflared) instead: add `127.0.0.1` to `trustedProxies`, keep the guard on localhost, and the server needs no open web port at all
 - [ ] Add your own office/home IPs to `allowlist`
 - [ ] Visit the site through the guard as a normal customer. Log in. Make sure nothing breaks.
 - [ ] `node guard/test.js` passes on the server

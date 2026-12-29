@@ -9,8 +9,11 @@ attackers, including AI agents. No dependencies (Node 18+). Nothing leaves your 
 3. Point your public traffic (DNS, firewall, or your web server) at the guard port.
 4. Verify: `node test.js` (simulates a normal visitor plus several attackers against a local dummy site).
 
-If the guard sits behind another proxy or load balancer, set `"trustProxyHeaders": true`
-(otherwise attackers can forge their IP). Leave it `false` when clients connect directly.
+Behind Cloudflare (or another proxy)? Set `"trustProxyHeaders": true`, list the proxy's IP ranges in
+`"trustedProxies"` (for Cloudflare: `hardening/ubuntu/cloudflare-trusted.sh` prints them), and set
+`"clientIpHeader": "cf-connecting-ip"` (or `"x-forwarded-for"` for nginx). Headers are believed only when the
+connection really comes from a trusted proxy, so nobody can forge their IP. The guard refuses to start if
+`trustProxyHeaders` is true and `trustedProxies` is empty. Clients connecting directly: leave it `false`.
 
 ## What it does
 | Attack stage | Defense |

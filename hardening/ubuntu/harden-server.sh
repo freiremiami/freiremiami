@@ -7,6 +7,7 @@ set -euo pipefail
 SSH_PORT="${SSH_PORT:-22}"          # port your SSH listens on
 GUARD_PORT="${GUARD_PORT:-8080}"    # public port the guard listens on (use 443/80 if guard is the front door)
 ADMIN_USER="${ADMIN_USER:-}"        # your normal (non-root) admin user, REQUIRED for --apply
+CLOUDFLARE_ONLY="${CLOUDFLARE_ONLY:-0}"  # 1 = guard port reachable ONLY from Cloudflare (use when Cloudflare proxies your domain)
 APPLY=0
 [[ "${1:-}" == "--apply" ]] && APPLY=1
 
@@ -15,7 +16,7 @@ run()  { if (( APPLY )); then echo "+ $*"; eval "$@"; else echo "[dry-run] $*"; 
 warn() { printf 'WARNING: %s\n' "$*" >&2; }
 
 (( EUID == 0 )) || { echo "Run as root: sudo $0 [--apply]"; exit 1; }
-echo "Mode: $([[ $APPLY == 1 ]] && echo APPLY || echo DRY-RUN)   SSH_PORT=$SSH_PORT GUARD_PORT=$GUARD_PORT ADMIN_USER=${ADMIN_USER:-<unset>}"
+echo "Mode: $([[ $APPLY == 1 ]] && echo APPLY || echo DRY-RUN)   SSH_PORT=$SSH_PORT GUARD_PORT=$GUARD_PORT ADMIN_USER=${ADMIN_USER:-<unset>} CLOUDFLARE_ONLY=$CLOUDFLARE_ONLY"
 
 # ---- Safety check: never lock yourself out of SSH ----
 if (( APPLY )); then
@@ -36,7 +37,18 @@ say "2. Firewall: deny everything inbound except SSH and the guard port"
 run "ufw default deny incoming"
 run "ufw default allow outgoing"
 run "ufw allow ${SSH_PORT}/tcp"
-run "ufw allow ${GUARD_PORT}/tcp"
+if [[ "$CLOUDFLARE_ONLY" == "1" ]]; then
+  echo "Guard port ${GUARD_PORT} will accept connections ONLY from Cloudflare (nobody can bypass Cloudflare)."
+  if (( APPLY )); then
+    ranges="$( (curl -fsS https://www.cloudflare.com/ips-v4; echo; curl -fsS https://www.cloudflare.com/ips-v6) | grep -E '^[0-9a-fA-F:.]+/[0-9]+$')"
+    [[ -n "$ranges" ]] || { echo "Could not download Cloudflare's ranges; not opening the guard port."; exit 1; }
+    while read -r cidr; do ufw allow from "$cidr" to any port "${GUARD_PORT}" proto tcp; done <<< "$ranges"
+  else
+    echo "[dry-run] download Cloudflare ranges and: ufw allow from <each range> to any port ${GUARD_PORT} proto tcp"
+  fi
+else
+  run "ufw allow ${GUARD_PORT}/tcp"
+fi
 run "ufw --force enable"
 
 say "3. SSH: keys only, no root login (validated before reload)"

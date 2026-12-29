@@ -8,6 +8,7 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const net = require("net");
 const { URL } = require("url");
 
 const HOP_BY_HOP = new Set([
@@ -89,12 +90,33 @@ function createGuard(cfg, baseDir) {
     catch { /* best effort */ }
   }
 
+  // Real client IP. Proxy headers are believed ONLY when the TCP connection
+  // itself comes from a trusted proxy (for example Cloudflare). Otherwise an
+  // attacker reaching the server directly could forge them to dodge blocks.
+  const trusted = new net.BlockList();
+  for (const entry of cfg.trustedProxies || []) {
+    const [addr, bits] = String(entry).split("/");
+    const fam = net.isIPv6(addr) ? "ipv6" : "ipv4";
+    if (bits === undefined) trusted.addAddress(addr, fam); else trusted.addSubnet(addr, parseInt(bits, 10), fam);
+  }
+  if (cfg.trustProxyHeaders && !(cfg.trustedProxies || []).length) {
+    throw new Error("trustProxyHeaders is true but trustedProxies is empty. List the proxy IP ranges (for Cloudflare see ubuntu/cloudflare-trusted.sh), or set trustProxyHeaders to false.");
+  }
+  function isTrusted(ip) {
+    try { return trusted.check(ip, net.isIPv6(ip) ? "ipv6" : "ipv4"); } catch { return false; }
+  }
   function clientIp(req) {
-    if (cfg.trustProxyHeaders) {
-      const xff = req.headers["x-forwarded-for"];
-      if (xff) return String(xff).split(",")[0].trim();
+    const peer = (req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
+    if (!cfg.trustProxyHeaders || !isTrusted(peer)) return peer;
+    const header = String(cfg.clientIpHeader || "cf-connecting-ip").toLowerCase();
+    const raw = req.headers[header];
+    if (!raw) return peer;
+    const parts = String(raw).split(",").map((x) => x.trim()).filter(Boolean);
+    if (header === "x-forwarded-for") {          // walk from the right, skip trusted proxies
+      for (let i = parts.length - 1; i >= 0; i--) if (net.isIP(parts[i]) && !isTrusted(parts[i])) return parts[i];
+      return peer;
     }
-    return (req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
+    return net.isIP(parts[0]) ? parts[0] : peer;  // single-value header like CF-Connecting-IP
   }
 
   function fpRec(fp) {
