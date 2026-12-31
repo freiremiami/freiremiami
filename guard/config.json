@@ -90,5 +90,17 @@
   },
   "securityHeaders": true,
   "trustedProxies": [],
-  "clientIpHeader": "cf-connecting-ip"
+  "clientIpHeader": "cf-connecting-ip",
+  "accountLimit": {
+    "enabled": false,
+    "cookie": "session",
+    "header": null,
+    "countPrefixes": [
+      "/api/"
+    ],
+    "windowMinutes": 10,
+    "maxRequests": 300,
+    "maxDistinctPaths": 150,
+    "lockMinutes": 15
+  }
 }

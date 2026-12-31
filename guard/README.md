@@ -36,6 +36,14 @@ Every decision is logged to `guard.log.jsonl`.
 - Basic security headers (nosniff, frame, referrer) are added to responses.
 All of this is tunable in `config.json` (`distributed`, `bodyInspect`, `securityHeaders`).
 
+## Per-account limit (stops paying customers scraping your content)
+Off by default. In `config.json` set `accountLimit.enabled` to `true` and tell it how your app identifies a logged-in
+session: `"cookie": "session"` (the cookie's name) or `"header": "authorization"`. The guard stores only a hash of it.
+An account that makes more than `maxRequests` (or touches more than `maxDistinctPaths` different pages) in
+`windowMinutes` gets 429 for `lockMinutes` (doubling for repeat offenders). Only that account is slowed, even when
+it rotates IPs. `countPrefixes` limits counting to your data paths (for example `/api/`), so normal page loads
+and images never count. Set the numbers well above what a real customer does, then tighten them.
+
 ## Known limits (be aware)
 - A bot that rotates through many ranges, uses unique fingerprints, and never touches a honeypot or attack pattern looks like a slow human. Nothing at this layer catches that perfectly. Add an edge WAF or CDN rate limiting if you face one.
 - Multipart uploads and bodies over 8 KB are not scanned. Keep input validation and parameterized queries in your app: the guard reduces risk, it does not replace fixing the site.

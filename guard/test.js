@@ -203,6 +203,28 @@ function request(port, method, p, headers = {}, body) {
   assert.throws(() => createGuard(bad, tmp), /trustedProxies is empty/);
   ok("trustProxyHeaders without trustedProxies -> refuses to start");
 
+  // 19. Per-account limit: one logged-in session scraping through many IPs is
+  //     throttled (that account only); other accounts and the IPs stay fine.
+  const cfg4 = JSON.parse(JSON.stringify(cfg));
+  cfg4.accountLimit = { enabled: true, cookie: "session", header: null, countPrefixes: ["/api/"], windowMinutes: 10, maxRequests: 12, maxDistinctPaths: 100, lockMinutes: 15 };
+  cfg4.files = { blocklist: "bl4.json", log: "log4.jsonl" };
+  const g4 = createGuard(cfg4, tmp);
+  await new Promise((r) => g4.server.listen(0, "127.0.0.1", r));
+  const port4 = g4.server.address().port;
+  let limited = 0;
+  for (let i = 0; i < 20; i++) {
+    r = await request(port4, "GET", "/api/item" + (i % 5), { ...as("90.0." + i + ".1"), cookie: "session=abc123" }); // 20 different IPs
+    if (r.status === 429) limited++;
+  }
+  assert.ok(limited >= 7, "scraping account should be throttled, got " + limited);
+  r = await request(port4, "GET", "/api/item1", { ...as("91.0.0.1"), cookie: "session=someone-else" });
+  assert.notStrictEqual(r.status, 429);
+  r = await request(port4, "GET", "/", { ...as("90.0.0.1"), cookie: "session=abc123" });   // not an /api/ path
+  assert.notStrictEqual(r.status, 429);
+  assert.strictEqual(g4.blocked.size, 0);
+  ok("per-account limit throttles a scraping session across many IPs; others unaffected");
+  g4.server.close();
+
   console.log(`\nAll ${passed} checks passed.`);
   server.close(); site.close();
   process.exit(0);

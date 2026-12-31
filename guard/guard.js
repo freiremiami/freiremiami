@@ -65,6 +65,7 @@ function createGuard(cfg, baseDir) {
   const blocked = new Map();         // ip -> { until, reason }
   const blockedSubnets = new Map();  // subnet -> { until, reason }
   const subnetBlocks = new Map();    // subnet -> [{ t, ip }]
+  const accounts = new Map();        // hashed session/account id -> { reqs, strikes, lockedUntil }
   const fps = new Map();             // fingerprint -> { ips: Map(ip->t), taintedUntil }
   let hot = [];                      // timestamps of high-confidence events (site-wide)
   let elevatedUntil = 0;
@@ -216,6 +217,42 @@ function createGuard(cfg, baseDir) {
     return lines.join("\n") + "\n";
   }
 
+  // Per-account limit: a logged-in customer scraping your content through many
+  // IPs is invisible to per-IP limits. The account is identified by a cookie or
+  // header, stored only as a hash. Over the limit => 429 for that account only.
+  function accountId(req) {
+    const al = cfg.accountLimit;
+    if (!al || !al.enabled) return null;
+    let v;
+    if (al.cookie) {
+      const m = String(req.headers.cookie || "").match(new RegExp("(?:^|;\\s*)" + al.cookie.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "=([^;]+)"));
+      v = m && m[1];
+    } else if (al.header) v = req.headers[String(al.header).toLowerCase()];
+    return v ? crypto.createHash("sha256").update(String(v)).digest("hex").slice(0, 16) : null;
+  }
+
+  function accountCheck(req, pathname, ip, now) {
+    const al = cfg.accountLimit;
+    const id = accountId(req);
+    if (!id) return null;
+    if (al.countPrefixes && al.countPrefixes.length && !al.countPrefixes.some((p) => pathname.startsWith(p))) return null;
+    let a = accounts.get(id);
+    if (!a) { a = { reqs: [], strikes: 0, lockedUntil: 0, seen: now }; accounts.set(id, a); }
+    a.seen = now;
+    if (a.lockedUntil > now) return { id, wait: Math.ceil((a.lockedUntil - now) / 1000) };
+    a.reqs.push({ t: now, p: pathname });
+    prune(a.reqs, now, al.windowMinutes * 60000);
+    const distinct = new Set(a.reqs.map((x) => x.p)).size;
+    if (a.reqs.length > al.maxRequests || distinct > al.maxDistinctPaths) {
+      a.strikes++;
+      a.reqs.length = 0;
+      a.lockedUntil = now + al.lockMinutes * 60000 * a.strikes;   // repeat offenders wait longer
+      log({ event: "account-limit", account: id, ip, strikes: a.strikes, lockMinutes: al.lockMinutes * a.strikes });
+      return { id, wait: Math.ceil((a.lockedUntil - now) / 1000) };
+    }
+    return null;
+  }
+
   // Buffer small form/JSON bodies so they can be scanned before forwarding.
   function inspectBody(req, cb) {
     const bi = cfg.bodyInspect;
@@ -266,6 +303,13 @@ function createGuard(cfg, baseDir) {
     if (cfg.honeypots.serveRobotsTxt && pathname === "/robots.txt") {
       res.writeHead(200, { "content-type": "text/plain" });
       return res.end(robotsTxt());
+    }
+
+    // Per-account limit (customers scraping through many IPs).
+    const lim = accountCheck(req, pathname, ip, now);
+    if (lim) {
+      res.writeHead(429, { "content-type": "text/plain", "retry-after": String(lim.wait), "cache-control": "no-store" });
+      return res.end("Too many requests for this account");
     }
 
     // Bad user agent (once per IP state).
@@ -386,6 +430,7 @@ function createGuard(cfg, baseDir) {
   const cleanup = setInterval(() => {
     const now = Date.now();
     for (const [ip, s] of states) if (now - s.last > 600000 && s.score < 1) states.delete(ip);
+    for (const [k, a] of accounts) if (now - a.seen > 3600000 && a.lockedUntil < now) accounts.delete(k);
     for (const [ip, v] of blocked) if (v.until <= now) blocked.delete(ip);
     for (const [sn, v] of blockedSubnets) if (v.until <= now) blockedSubnets.delete(sn);
     for (const [k, f] of fps) if (f.taintedUntil < now && now - f.seen > 3600000) fps.delete(k);
