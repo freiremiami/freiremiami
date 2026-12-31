@@ -1,0 +1,106 @@
+{
+  "listenPort": 8080,
+  "listenHost": "0.0.0.0",
+  "target": "http://127.0.0.1:3000",
+  "trustProxyHeaders": false,
+  "allowlist": [],
+  "rateLimit": {
+    "windowSeconds": 10,
+    "maxRequests": 60
+  },
+  "loginPaths": [
+    "/login",
+    "/signin",
+    "/api/login",
+    "/api/auth"
+  ],
+  "loginLimit": {
+    "windowSeconds": 60,
+    "maxAttempts": 5
+  },
+  "scoring": {
+    "decayPerSecond": 0.5,
+    "tarpitAt": 30,
+    "blockAt": 60,
+    "blockMinutes": 120,
+    "honeypotHit": 100,
+    "errorStatus": 3,
+    "attackPattern": 25,
+    "badUserAgent": 8,
+    "rateLimited": 5,
+    "enumeration": {
+      "windowSeconds": 10,
+      "distinctPaths": 30,
+      "points": 20
+    }
+  },
+  "tarpit": {
+    "baseDelayMs": 1500,
+    "maxDelayMs": 8000,
+    "maxConcurrent": 200
+  },
+  "honeypots": {
+    "paths": [
+      "/admin-backup",
+      "/backup.zip",
+      "/db.sql",
+      "/.env",
+      "/.git/config",
+      "/wp-login.php",
+      "/wp-admin",
+      "/phpmyadmin",
+      "/server-status",
+      "/api/internal/debug",
+      "/old-admin",
+      "/config.php.bak"
+    ],
+    "trapPrefix": "/_trap/",
+    "injectHiddenLink": true,
+    "serveRobotsTxt": true
+  },
+  "badUserAgents": [
+    "sqlmap",
+    "nikto",
+    "nmap",
+    "masscan",
+    "dirbuster",
+    "gobuster",
+    "wfuzz",
+    "hydra",
+    "python-requests",
+    "go-http-client",
+    "libwww-perl",
+    "headlesschrome"
+  ],
+  "files": {
+    "blocklist": "blocklist.json",
+    "log": "guard.log.jsonl"
+  },
+  "distributed": {
+    "windowMinutes": 10,
+    "subnetBlockAfterIps": 3,
+    "fingerprintTaintAfterIps": 2,
+    "commonFingerprintCleanIps": 5,
+    "taintMultiplier": 3,
+    "elevateAfterEvents": 10,
+    "elevatedMinutes": 15
+  },
+  "bodyInspect": {
+    "maxBytes": 8192
+  },
+  "securityHeaders": true,
+  "trustedProxies": [],
+  "clientIpHeader": "cf-connecting-ip",
+  "accountLimit": {
+    "enabled": false,
+    "cookie": "session",
+    "header": null,
+    "countPrefixes": [
+      "/api/"
+    ],
+    "windowMinutes": 10,
+    "maxRequests": 300,
+    "maxDistinctPaths": 150,
+    "lockMinutes": 15
+  }
+}
